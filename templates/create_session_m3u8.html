@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Create Session - Watch Together</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+        :root { --bg:#0d1014;--panel:#151b23;--panel-alt:#1b222c;--accent:#5865f2;--text:#fff;--muted:#8b96a5;--radius:18px; }
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif; background:#0d1014; background:radial-gradient(circle at 25% 20%,#1e2632,#0d1014 60%); color:var(--text); min-height:100vh; }
+        .app { width:100%; max-width:760px; margin:40px auto; padding:20px; }
+        .panel { background:linear-gradient(140deg,var(--panel),var(--panel-alt)); border:1px solid #242d38; border-radius:var(--radius); position:relative; box-shadow:0 8px 30px -8px rgba(0,0,0,.55); backdrop-filter:blur(14px) saturate(140%); -webkit-backdrop-filter:blur(14px) saturate(140%); }
+        .back-button { display:inline-block; margin-bottom:20px; padding:8px 16px; color:var(--muted); text-decoration:none; border:1px solid #242d38; border-radius:12px; font-size:0.9rem; transition:all 0.3s; }
+        .back-button:hover { color:var(--text); border-color:var(--accent); }
+        h1 { font-size:clamp(1.3rem,2vw,1.9rem); font-weight:600; letter-spacing:.5px; background:linear-gradient(90deg,#fff,#c2ccd9); -webkit-background-clip:text; color:transparent; text-align:center; margin:0 0 20px; }
+        form { display:grid; gap:20px; padding:34px clamp(20px,4vw,46px); }
+        form h1 { margin-bottom:10px; }
+        label { font-size:.7rem; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); font-weight:600; display:block; margin:0 0 6px; }
+        input { width:100%; padding:14px 18px; background:#12171d; border:1px solid #242e3a; border-radius:14px; color:var(--text); font-size:.95rem; transition:.25s; }
+        input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(88,101,242,.35); }
+        button { cursor:pointer; font-family:inherit; font-size:.9rem; font-weight:600; letter-spacing:.05em; border-radius:12px; border:1px solid #323d4a; background:linear-gradient(135deg,var(--accent),#4953dc); color:#fff; padding:14px 24px; display:inline-flex; align-items:center; gap:6px; transition:.25s; width:100%; justify-content:center; }
+        button:hover { filter:brightness(1.1); transform:translateY(-2px); }
+        button:active { transform:translateY(0); filter:brightness(.9); }
+        .msg { padding:12px 16px; border-radius:14px; font-size:.8rem; font-weight:500; background:#18222d; border:1px solid #243140; margin-top:18px; }
+        .error-message { background:#381d20; border-color:#5c2a31; color:#fca5a5; }
+        .success-message { background:#1d3527; border-color:#285d40; color:#4ade80; }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <a href="/" class="back-button">← Back to Home</a>
+
+        <div class="panel">
+            <form method="POST" action="/create_session">
+                <h1>Create a Session</h1>
+                <div>
+                    <label for="m3u8_url">Stream URL (M3U8)</label>
+                    <input id="m3u8_url" name="m3u8_url" placeholder="https://.../index.m3u8" required />
+                </div>
+                <div>
+                    <label for="subtitle_url">Subtitles (VTT Optional)</label>
+                    <input id="subtitle_url" name="subtitle_url" placeholder="https://.../captions.vtt" />
+                </div>
+                <div>
+                    <label for="optional_headers">Custom Headers (JSON Optional)</label>
+                    <input id="optional_headers" name="optional_headers" placeholder='{"User-Agent":"MyAgent"}' />
+                </div>
+                <div>
+                    <button type="submit">Start Watching</button>
+                </div>
+                {% if error %}
+                <div class="msg error-message">❌ {{ error }}</div>
+                {% endif %}
+                {% if success %}
+                <div class="msg success-message">✅ {{ success }}</div>
+                {% endif %}
+            </form>
+        </div>
+    </div>
+</body>
+</html>

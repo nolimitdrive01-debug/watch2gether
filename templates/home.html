@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Watch Together - Home</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+        :root { --bg:#0d1014;--panel:#151b23;--panel-alt:#1b222c;--accent:#5865f2;--text:#fff;--muted:#8b96a5;--radius:18px; }
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif; background:#0d1014; background:radial-gradient(circle at 25% 20%,#1e2632,#0d1014 60%); color:var(--text); min-height:100vh; display:flex; align-items:center; justify-content:center; }
+        .hero { text-align:center; max-width:600px; padding:40px 20px; }
+        .hero h1 { font-size:clamp(2.5rem,5vw,4rem); font-weight:700; margin-bottom:20px; background:linear-gradient(135deg,#fff,#c2ccd9); -webkit-background-clip:text; color:transparent; }
+        .hero p { font-size:1.2rem; color:var(--muted);  line-height:1.6; }
+        .cta-button { display:inline-block; padding:16px 32px; background:linear-gradient(135deg,var(--accent),#4953dc); color:#fff; text-decoration:none; border-radius:14px; font-weight:600; font-size:1.1rem; letter-spacing:0.5px; transition:all 0.3s ease; box-shadow:0 8px 25px -8px rgba(88,101,242,0.4); }
+        .cta-button:hover { transform:translateY(-2px); filter:brightness(1.1); box-shadow:0 12px 35px -8px rgba(88,101,242,0.6); }
+        .streaming-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:30px; margin-top:60px; max-width:1200px; }
+        .option-card { display:block; text-decoration:none; color:inherit; padding:10px 5px; background:linear-gradient(140deg,#1a202c,#151b23); border:2px solid #323d4a; border-radius:18px; transition:all 0.3s ease; text-align:center; position:relative; overflow:hidden; cursor:pointer; box-shadow:0 6px 20px -8px rgba(0,0,0,0.4); }
+        .option-card::before { content:''; position:absolute; top:0; left:0; right:0; bottom:0; background:linear-gradient(135deg,rgba(88,101,242,0.08),rgba(73,83,220,0.08)); opacity:0; transition:opacity 0.3s; }
+        .option-card::after { content:'→'; position:absolute; bottom:20px; right:25px; font-size:1.2rem; color:var(--accent); opacity:0; transition:all 0.3s; font-weight:bold; }
+        .option-card:hover { transform:translateY(-5px); border-color:var(--accent); box-shadow:0 15px 40px -10px rgba(88,101,242,0.4); background:linear-gradient(140deg,#1e2532,#1a202c); }
+        .option-card:hover::before { opacity:1; }
+        .option-card:hover::after { opacity:1; transform:translateX(5px); }
+        .option-card:active { transform:translateY(-2px); filter:brightness(0.95); }
+        .option-icon { font-size:3.5rem; margin-bottom:20px; position:relative; z-index:1; }
+        .option-card h3 { font-size:1.4rem; margin-bottom:15px; color:#fff; font-weight:600; position:relative; z-index:1; }
+        .option-card p { color:var(--muted); font-size:1rem; line-height:1.5; position:relative; z-index:1; }
+        .streaming-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 30px;
+    margin-top: 60px;
+    max-width: 1200px;
+}
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>Watch Together</h1>
+        <p>choose the streaming option depending on the source</p>
+
+        <div class="streaming-options">
+            <a href="/create" class="option-card">
+                <div class="option-icon">🎬</div>
+                <h3>m3u8 video streaming</h3>
+                <h3>Tested examples</h3>
+                <h4>(other sites can work i just didnt test yet)</h4>
+                <p>animegers.com (only m3u8)</p>
+                <p>goku.sx (m3u8 and headers are required)</p>
+                <p>hianime.to (m3u8 and headers are required)</p>
+                <p>wecima (m3u8 hosts)</p>
+            </a>
+
+            <a href="/direct_stream" class="option-card">
+                <div class="option-icon">📺</div>
+                <h2>Direct Video</h2>
+                <h3>Tested examples</h3>
+                <h4>(other sites can work i just didnt test yet)</h4>
+                <p>wecima (mp4 hosts)</p>
+                <p>any video direct url (unprotected)</p>
+            </a>
+
+            <a href="/youtube_sync" class="option-card">
+                <div class="option-icon">▶️</div>
+                <h3>YouTube Sync</h3>
+                <p>Watch YouTube videos together in perfect synchronization</p>
+            </a>
+
+        </div>
+    </div>
+</body>
+</html>
