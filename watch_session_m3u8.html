@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Watch Session - Watch Together</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.4.12/hls.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        :root { --bg:#0d1014;--panel:#151b23;--panel-alt:#1b222c;--accent:#5865f2;--text:#fff;--muted:#8b96a5;--radius:18px; }
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif; background:#0d1014; background:radial-gradient(circle at 25% 20%,#1e2632,#0d1014 60%); color:var(--text); min-height:100vh; }
+        .app { width:100%; max-width:1680px; margin-inline:auto; padding:clamp(10px,2vw,40px); display:flex; flex-direction:column; gap:26px; }
+        .grid { display:grid; gap:30px; }
+        @media (min-width:1200px){ .grid { grid-template-columns: minmax(0,4fr) minmax(260px,1fr); align-items:start; } }
+        .panel { background:linear-gradient(140deg,var(--panel),var(--panel-alt)); border:1px solid #242d38; border-radius:var(--radius); position:relative; box-shadow:0 8px 30px -8px rgba(0,0,0,.55); backdrop-filter:blur(14px) saturate(140%); -webkit-backdrop-filter:blur(14px) saturate(140%); }
+        .panel.video { padding:clamp(6px,1vw,18px); }
+        .panel.meta { padding:28px 26px 34px; }
+        h1 { font-size:clamp(1.3rem,2vw,1.9rem); font-weight:600; letter-spacing:.5px; background:linear-gradient(90deg,#fff,#c2ccd9); -webkit-background-clip:text; color:transparent; text-align:center; margin:0 0 20px; }
+        label { font-size:.7rem; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); font-weight:600; display:block; margin:0 0 6px; }
+        button, .btn, .mini-btn { cursor:pointer; font-family:inherit; font-size:.8rem; font-weight:600; letter-spacing:.05em; border-radius:12px; border:1px solid #323d4a; background:linear-gradient(135deg,var(--accent),#4953dc); color:#fff; padding:10px 18px; display:inline-flex; align-items:center; gap:6px; transition:.25s; }
+        button:hover, .mini-btn:hover { filter:brightness(1.1); transform:translateY(-2px); }
+        button:active, .mini-btn:active { transform:translateY(0); filter:brightness(.9); }
+        .mini-btn.active { background:var(--accent); }
+        .actions { display:flex; gap:12px; flex-wrap:wrap; }
+        .video-shell { position:relative; width:100%; aspect-ratio:16/9; background:#000; border-radius:22px; overflow:hidden; }
+        @media (min-width:1600px){ .video-shell { aspect-ratio:21/9; } }
+        video { width:100%; height:100%; object-fit:contain; background:#000; }
+        .control-bar { margin-top:14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:flex-start; padding:8px 4px 0; }
+        .control-bar .spacer { flex:1 1 auto; }
+        .brand-tag { font-size:.6rem; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+        #syncStatus { position:absolute; top:12px; left:12px; padding:7px 14px; font-size:.6rem; letter-spacing:.08em; font-weight:600; text-transform:uppercase; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.12); border-radius:1000px; backdrop-filter:blur(8px); }
+        #syncStatus.synced { background:linear-gradient(135deg,#11963f,#0d7c34); }
+        #syncStatus.syncing { background:linear-gradient(135deg,#d68410,#b66904); }
+        #syncStatus.error { background:linear-gradient(135deg,#d63a3a,#b02323); }
+        .quality-wrap { margin-top:10px; display:none; }
+        .quality-wrap.active { display:block; }
+        select { width:100%; padding:12px 14px; background:#12171d; border:1px solid #242e3a; border-radius:14px; color:#fff; font-size:.8rem; }
+        select:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(88,101,242,.35); }
+        @keyframes fade { from { opacity:0; transform:translateY(4px);} to { opacity:1; transform:translateY(0);} }
+        .session-box h1 { margin-bottom:16px; }
+        .share-link { margin-top:4px; font-family:ui-monospace,monospace; font-size:.68rem; background:#12171d; padding:10px 12px; border:1px solid #242e3a; border-radius:12px; display:flex; align-items:center; gap:10px; word-break:break-all; }
+        .copy-btn { background:var(--accent); border:none; color:#fff; padding:6px 12px; font-size:.65rem; font-weight:600; border-radius:10px; cursor:pointer; letter-spacing:.05em; }
+        .copy-btn:hover { filter:brightness(1.1); }
+        .viewers-label { font-size:.65rem; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin:28px 0 10px; font-weight:600; }
+        .users { display:grid; gap:8px; max-height:300px; overflow:auto; padding-right:4px; }
+        .user-item { display:flex; gap:12px; align-items:center; padding:8px 12px; background:#12171d; border:1px solid #242e3a; border-radius:12px; }
+        .user-avatar { width:36px; height:36px; border-radius:10px; background:linear-gradient(135deg,var(--accent),#434ed7); display:flex; align-items:center; justify-content:center; font-weight:600; font-size:.8rem; }
+        .user-name { font-size:.75rem; font-weight:600; }
+        .user-status { font-size:.6rem; color:var(--muted); margin-top:1px; }
+        .msg { padding:12px 16px; border-radius:14px; font-size:.7rem; font-weight:500; background:#18222d; border:1px solid #243140; margin-top:18px; }
+        .error-message { background:#381d20; border-color:#5c2a31; color:#fca5a5; }
+        .success-message { background:#1d3527; border-color:#285d40; color:#4ade80; }
+        ::-webkit-scrollbar { width:8px; } ::-webkit-scrollbar-track { background:#10151b; } ::-webkit-scrollbar-thumb { background:#27323f; border-radius:4px; } ::-webkit-scrollbar-thumb:hover { background:#314253; }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <div class="grid">
+            <div class="panel video">
+                <div class="video-shell">
+                    <div id="syncStatus">Connecting...</div>
+                    <video id="videoPlayer" controls playsinline></video>
+                </div>
+                <div class="control-bar">
+                    <button class="mini-btn" id="syncBtn" onclick="forceSync()">Sync</button>
+                    <button class="mini-btn" id="qualityBtn" onclick="toggleQualityMenu()">Quality</button>
+                    <button class="mini-btn" id="subtitleBtn" onclick="toggleSubtitles()">Subs</button>
+                    <div class="spacer"></div>
+                    <span class="brand-tag">Watch Together</span>
+                </div>
+                <div id="qualitySelector" class="quality-wrap hidden">
+                    <select id="qualitySelect" onchange="changeQuality()">
+                        <option value="-1">Auto Quality</option>
+                    </select>
+                </div>
+            </div>
+            <div class="panel meta session-box">
+                <h1>Session</h1>
+                <label style="margin-top:-4px;">Share Link</label>
+                <div class="share-link">
+                    <span style="flex:1;">{{ request.url_root }}join/{{ session_id }}</span>
+                    <button class="copy-btn" onclick="copySessionUrl()">Copy</button>
+                </div>
+                <p style="margin-top:14px; font-size:.65rem; color:var(--muted);">Session ID: <strong style="color:#fff;">{{ session_id }}</strong></p>
+                <div>
+                    <div class="viewers-label">Viewers</div>
+                    <div id="usersList" class="users">
+                        <div class="user-item">
+                            <div class="user-avatar">H</div>
+                            <div class="user-info">
+                                <div class="user-name">Host</div>
+                                <div class="user-status">Session Owner</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% if error %}<div class="msg error-message">❌ {{ error }}</div>{% endif %}
+                {% if success %}<div class="msg success-message">✅ {{ success }}</div>{% endif %}
+            </div>
+        </div>
+    </div>
+    <script>
+        const sessionId = {{ session_id|tojson|safe }};
+        const isHost = {{ is_host|tojson|safe }};
+        let socket = null;
+        let hls = null;
+        let video = null;
+        let currentQuality = -1;
+        let subtitlesEnabled = true;
+        let isSyncing = false;
+        let lastSyncTime = 0;
+        let syncTimeout = null;
+        let connected = false;
+
+        // Enhanced sync variables for better responsiveness
+        let isLocalAction = false; // Track if current action is from local user
+        let lastLocalAction = 0; // Timestamp of last local action
+        let pendingUpdates = []; // Queue for pending updates
+        let syncDebouncer = null; // Debouncer for sync events
+
+        document.addEventListener('DOMContentLoaded', function() {
+            if (sessionId) {
+                initializePlayer();
+                initializeSocket();
+            }
+        });
+
+        function initializePlayer() {
+            video = document.getElementById('videoPlayer');
+
+            if (Hls.isSupported()) {
+                hls = new Hls({
+                    enableWorker: true,
+                    lowLatencyMode: true,
+                    backBufferLength: 15,
+                    maxBufferLength: 30,
+                    maxMaxBufferLength: 60,
+                    manifestLoadingTimeOut: 5000,
+                    manifestLoadingMaxRetry: 2,
+                    levelLoadingTimeOut: 5000,
+                    fragLoadingTimeOut: 10000,
+                    fragLoadingMaxRetry: 2,
+                    startLevel: -1,
+                    debug: false
+                });
+
+                hls.loadSource('/playlist.m3u8?session_id=' + sessionId);
+                hls.attachMedia(video);
+
+                hls.on(Hls.Events.MANIFEST_PARSED, function() {
+                    updateSyncStatus('Ready', 'synced');
+                    populateQualityOptionsFromHLS();
+                    addSubtitles();
+                });
+
+                hls.on(Hls.Events.ERROR, function(event, data) {
+                    console.error('HLS Error:', data);
+                    updateSyncStatus('Error', 'error');
+                });
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                video.src = '/playlist.m3u8?session_id=' + sessionId;
+                video.addEventListener('loadedmetadata', function() {
+                    updateSyncStatus('Ready', 'synced');
+                });
+            }
+
+            // Enhanced event listeners with immediate sync
+            video.addEventListener('play', function() {
+                console.log('Play event triggered locally');
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+                if (connected) {
+                    sendImmediateUpdate(true, video.currentTime);
+                }
+            });
+
+            video.addEventListener('pause', function() {
+                console.log('Pause event triggered locally');
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+                if (connected) {
+                    sendImmediateUpdate(false, video.currentTime);
+                }
+            });
+
+            video.addEventListener('seeked', function() {
+                console.log('Seeked event triggered locally');
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+                if (connected) {
+                    sendImmediateUpdate(!video.paused, video.currentTime);
+                }
+            });
+
+            // More frequent sync check with better precision
+            setInterval(function() {
+                if (!isSyncing && !video.paused && connected && !isLocalAction) {
+                    const timeSinceLastSync = Date.now() - lastLocalAction;
+                    if (timeSinceLastSync > 1000) { // Only auto-sync if no recent local actions
+                        const diff = Math.abs(video.currentTime - lastSyncTime);
+                        if (diff > 1.0) { // Reduced threshold for better sync
+                            sendImmediateUpdate(true, video.currentTime);
+                        }
+                    }
+                }
+                // Reset local action flag after delay
+                if (isLocalAction && Date.now() - lastLocalAction > 200) {
+                    isLocalAction = false;
+                }
+            }, 1000); // Increased frequency
+        }
+
+        function sendImmediateUpdate(isPlaying, currentTime) {
+            if (socket && connected && !isSyncing) {
+                console.log(`Sending immediate update: playing=${isPlaying}, time=${currentTime.toFixed(2)}`);
+                socket.emit('playback_update', {
+                    is_playing: isPlaying,
+                    current_time: currentTime,
+                    timestamp: Date.now()
+                });
+                lastSyncTime = currentTime;
+            }
+        }
+
+        function initializeSocket() {
+            socket = io({
+                transports: ['websocket','polling'],
+                upgrade: true,
+                reconnection: true,
+                reconnectionAttempts: 10, // Increased attempts
+                reconnectionDelay: 500, // Faster reconnection
+                timeout: 5000 // Reduced timeout for faster detection
+            });
+
+            socket.on('connect', function() {
+                connected = true;
+                updateSyncStatus('Connected','synced');
+                socket.emit('join_session', { session_id: sessionId });
+                console.log('Socket connected successfully');
+            });
+
+            socket.on('disconnect', function() {
+                connected = false;
+                updateSyncStatus('Disconnected','error');
+                console.log('Socket disconnected');
+            });
+
+            socket.on('playback_update', function(data) {
+                console.log('Received playback_update:', data);
+
+                // Ignore updates from recent local actions to prevent conflicts
+                const timeSinceLocalAction = Date.now() - lastLocalAction;
+                if (isLocalAction && timeSinceLocalAction < 300) {
+                    console.log('Ignoring sync due to recent local action');
+                    return;
+                }
+
+                // Clear any existing sync timeout
+                if (syncTimeout) clearTimeout(syncTimeout);
+
+                isSyncing = true;
+                updateSyncStatus('Syncing...','syncing');
+
+                const currentTime = video.currentTime;
+                const targetTime = data.current_time;
+                const timeDiff = Math.abs(currentTime - targetTime);
+                const needsTimeSync = timeDiff > 0.2; // More sensitive time sync
+                const needsStateSync = video.paused !== !data.is_playing;
+
+                console.log(`Sync check - Time diff: ${timeDiff.toFixed(2)}s, State sync needed: ${needsStateSync}`);
+
+                // Apply time sync first if needed
+                if (needsTimeSync) {
+                    console.log(`Syncing time: ${currentTime.toFixed(2)} -> ${targetTime.toFixed(2)}`);
+                    video.currentTime = targetTime;
+                }
+
+                // Apply state sync
+                if (needsStateSync) {
+                    console.log(`Syncing state: paused=${video.paused} -> playing=${data.is_playing}`);
+                    if (data.is_playing && video.paused) {
+                        video.play().catch(e => console.error('Play failed:', e));
+                    } else if (!data.is_playing && !video.paused) {
+                        video.pause();
+                    }
+                }
+
+                lastSyncTime = targetTime;
+
+                // Faster sync completion
+                syncTimeout = setTimeout(() => {
+                    isSyncing = false;
+                    updateSyncStatus('Synced','synced');
+                    console.log('Sync completed');
+                }, 200); // Reduced from 500ms to 200ms
+            });
+
+            socket.on('user_joined', d => addUserToList(d.user_id,d.username,'Joined'));
+            socket.on('user_left', d => removeUserFromList(d.user_id));
+            socket.on('session_sync', d => {
+                console.log('Received session_sync:', d);
+                if (d.qualities) window.sessionQualities = d.qualities;
+                syncToSession(d);
+            });
+        }
+
+        function syncToSession(d){
+            if (syncTimeout) clearTimeout(syncTimeout);
+
+            // Don't sync if we just made a local action
+            const timeSinceLocalAction = Date.now() - lastLocalAction;
+            if (isLocalAction && timeSinceLocalAction < 300) {
+                console.log('Skipping session sync due to recent local action');
+                return;
+            }
+
+            isSyncing = true;
+            updateSyncStatus('Syncing...','syncing');
+
+            console.log('Syncing to session state:', d);
+
+            if (d.current_time !== undefined && Math.abs(video.currentTime - d.current_time) > 0.2) {
+                console.log(`Session sync time: ${video.currentTime.toFixed(2)} -> ${d.current_time.toFixed(2)}`);
+                video.currentTime = d.current_time;
+            }
+
+            if (d.is_playing !== undefined){
+                if(d.is_playing && video.paused) {
+                    console.log('Session sync: playing video');
+                    video.play().catch(e => console.error('Play failed:', e));
+                } else if(!d.is_playing && !video.paused) {
+                    console.log('Session sync: pausing video');
+                    video.pause();
+                }
+            }
+
+            lastSyncTime = d.current_time || video.currentTime;
+
+            syncTimeout = setTimeout(() => {
+                isSyncing = false;
+                updateSyncStatus('Synced','synced');
+                console.log('Session sync completed');
+            }, 200);
+        }
+
+        function forceSync(){
+            if(socket && connected) {
+                console.log('Requesting force sync');
+                socket.emit('request_sync',{});
+            }
+        }
+
+        function updateSyncStatus(msg,type){
+            const el=document.getElementById('syncStatus');
+            if(!el) return;
+            el.textContent=msg;
+            el.className='sync-status '+type;
+        }
+
+        function populateQualityOptionsFromHLS(){
+            const sel=document.getElementById('qualitySelect');
+            if(!sel) return;
+            sel.innerHTML='';
+            const auto=document.createElement('option');
+            auto.value=-1;
+            auto.textContent='Auto Quality';
+            sel.appendChild(auto);
+            if(hls && hls.levels && hls.levels.length){
+                hls.levels.forEach((lvl,i)=>{
+                    const o=document.createElement('option');
+                    o.value=i;
+                    let t='';
+                    if(lvl.height) t+=`${lvl.height}p`;
+                    if(lvl.width) t+=` (${lvl.width}x${lvl.height})`;
+                    if(lvl.bitrate){
+                        const mb=Math.round(lvl.bitrate/1e6);
+                        t+=` - ${mb} Mbps`;
+                    }
+                    if(!t) t=`Quality ${i+1}`;
+                    o.textContent=t;
+                    sel.appendChild(o);
+                });
+            } else {
+                ['1080p','720p','480p'].forEach((q,i)=>{
+                    const o=document.createElement('option');
+                    o.value=i;
+                    o.textContent=q;
+                    sel.appendChild(o);
+                });
+            }
+        }
+
+        function toggleQualityMenu(){
+            const qs=document.getElementById('qualitySelector');
+            qs.classList.toggle('hidden');
+            qs.classList.toggle('active');
+        }
+
+        function changeQuality(){
+            const sel=document.getElementById('qualitySelect');
+            const val=parseInt(sel.value);
+            if(hls && val!==currentQuality){
+                console.log(`Changing quality to level ${val}`);
+                currentQuality=val;
+
+                // Mark as local action to prevent sync conflicts
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+
+                // Store current state before quality change
+                const wasPlaying = !video.paused;
+                const currentTime = video.currentTime;
+
+                // Change quality
+                hls.currentLevel = (val===-1)? -1 : (val < hls.levels.length ? val : hls.currentLevel);
+
+                // Force sync after a short delay to ensure quality change is processed
+                setTimeout(() => {
+                    if (connected) {
+                        console.log('Syncing after quality change');
+                        sendImmediateUpdate(wasPlaying, video.currentTime);
+                    }
+                }, 250);
+            }
+        }
+
+        function toggleSubtitles(){
+            subtitlesEnabled=!subtitlesEnabled;
+            const tracks=video.textTracks;
+            if(tracks.length>0) tracks[0].mode=subtitlesEnabled?'showing':'hidden';
+            document.getElementById('subtitleBtn').classList.toggle('active',subtitlesEnabled);
+        }
+
+        function addSubtitles(){
+            const track=document.createElement('track');
+            track.kind='subtitles';
+            track.src='/subtitles.vtt?session_id='+sessionId;
+            track.srclang='en';
+            track.label='English';
+            track.default=true;
+            video.appendChild(track);
+        }
+
+        function addUserToList(id,name,status){
+            const list=document.getElementById('usersList');
+            if(!list) return;
+            const item=document.createElement('div');
+            item.className='user-item';
+            item.id='user-'+id;
+            const avatar=name.charAt(0).toUpperCase();
+            item.innerHTML=`<div class="user-avatar">${avatar}</div><div class="user-info"><div class="user-name">${name}</div><div class="user-status">${status}</div></div>`;
+            list.appendChild(item);
+        }
+
+        function removeUserFromList(id){
+            const el=document.getElementById('user-'+id);
+            if(el) el.remove();
+        }
+
+        function copySessionUrl(){
+            const url=window.location.origin+'/join/'+sessionId;
+            navigator.clipboard.writeText(url).then(()=>{});
+        }
+    </script>
+</body>
+</html>

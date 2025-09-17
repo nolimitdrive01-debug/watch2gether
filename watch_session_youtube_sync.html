@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Watch Session - YouTube Sync</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        :root { --bg:#0d1014;--panel:#151b23;--panel-alt:#1b222c;--accent:#5865f2;--text:#fff;--muted:#8b96a5;--radius:18px; }
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif; background:#0d1014; background:radial-gradient(circle at 25% 20%,#1e2632,#0d1014 60%); color:var(--text); min-height:100vh; }
+        .app { width:100%; max-width:1680px; margin-inline:auto; padding:clamp(10px,2vw,40px); display:flex; flex-direction:column; gap:26px; }
+        .grid { display:grid; gap:30px; }
+        @media (min-width:1200px){ .grid { grid-template-columns: minmax(0,4fr) minmax(260px,1fr); align-items:start; } }
+        .panel { background:linear-gradient(140deg,var(--panel),var(--panel-alt)); border:1px solid #242d38; border-radius:var(--radius); position:relative; box-shadow:0 8px 30px -8px rgba(0,0,0,.55); backdrop-filter:blur(14px) saturate(140%); -webkit-backdrop-filter:blur(14px) saturate(140%); }
+        .panel.video { padding:clamp(6px,1vw,18px); }
+        .panel.meta { padding:28px 26px 34px; }
+        h1 { font-size:clamp(1.3rem,2vw,1.9rem); font-weight:600; letter-spacing:.5px; background:linear-gradient(90deg,#fff,#c2ccd9); -webkit-background-clip:text; background-clip:text; color:transparent; text-align:center; margin:0 0 20px; }
+        label { font-size:.7rem; text-transform:uppercase; letter-spacing:.12em; color:var(--muted); font-weight:600; display:block; margin:0 0 6px; }
+        button, .btn, .mini-btn { cursor:pointer; font-family:inherit; font-size:.8rem; font-weight:600; letter-spacing:.05em; border-radius:12px; border:1px solid #323d4a; background:linear-gradient(135deg,var(--accent),#4953dc); color:#fff; padding:10px 18px; display:inline-flex; align-items:center; gap:6px; transition:.25s; }
+        button:hover, .mini-btn:hover { filter:brightness(1.1); transform:translateY(-2px); }
+        button:active, .mini-btn:active { transform:translateY(0); filter:brightness(.9); }
+        .mini-btn.active { background:var(--accent); }
+        .actions { display:flex; gap:12px; flex-wrap:wrap; }
+        .video-shell { position:relative; width:100%; aspect-ratio:16/9; background:#000; border-radius:22px; overflow:hidden; }
+        @media (min-width:1600px){ .video-shell { aspect-ratio:21/9; } }
+        video { width:100%; height:100%; object-fit:contain; background:#000; }
+        .control-bar { margin-top:14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:flex-start; padding:8px 4px 0; }
+        .control-bar .spacer { flex:1 1 auto; }
+        .brand-tag { font-size:.6rem; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+        #syncStatus { position:absolute; top:12px; left:12px; padding:7px 14px; font-size:.6rem; letter-spacing:.08em; font-weight:600; text-transform:uppercase; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.12); border-radius:1000px; backdrop-filter:blur(8px); }
+        #syncStatus.synced { background:linear-gradient(135deg,#11963f,#0d7c34); }
+        #syncStatus.syncing { background:linear-gradient(135deg,#d68410,#b66904); }
+        #syncStatus.error { background:linear-gradient(135deg,#d63a3a,#b02323); }
+        .quality-wrap { margin-top:10px; display:none; }
+        .quality-wrap.active { display:block; }
+        select { width:100%; padding:12px 14px; background:#12171d; border:1px solid #242e3a; border-radius:14px; color:#fff; font-size:.8rem; }
+        select:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(88,101,242,.35); }
+        .loading-overlay { position:absolute; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.8); display:flex; align-items:center; justify-content:center; font-size:1.2rem; color:white; transition:opacity 0.3s ease; }
+        .loading-overlay.hidden { opacity:0; pointer-events:none; }
+        .spinner { width:40px; height:40px; border:4px solid rgba(255,255,255,0.3); border-top:4px solid #5865f2; border-radius:50%; animation:spin 1s linear infinite; margin-right:15px; }
+        @keyframes spin { 0% { transform:rotate(0deg); } 100% { transform:rotate(360deg); } }
+        .session-box h1 { margin-bottom:16px; }
+        .share-link { margin-top:4px; font-family:ui-monospace,monospace; font-size:.68rem; background:#12171d; padding:10px 12px; border:1px solid #242e3a; border-radius:12px; display:flex; align-items:center; gap:10px; word-break:break-all; }
+        .copy-btn { background:var(--accent); border:none; color:#fff; padding:6px 12px; font-size:.65rem; font-weight:600; border-radius:10px; cursor:pointer; letter-spacing:.05em; }
+        .copy-btn:hover { filter:brightness(1.1); }
+        .viewers-label { font-size:.65rem; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); margin:28px 0 10px; font-weight:600; }
+        .users { display:grid; gap:8px; max-height:300px; overflow:auto; padding-right:4px; }
+        .user-item { display:flex; gap:12px; align-items:center; padding:8px 12px; background:#12171d; border:1px solid #242e3a; border-radius:12px; }
+        .user-avatar { width:36px; height:36px; border-radius:10px; background:linear-gradient(135deg,var(--accent),#434ed7); display:flex; align-items:center; justify-content:center; font-weight:600; font-size:.8rem; }
+        .user-name { font-size:.75rem; font-weight:600; }
+        .user-status { font-size:.6rem; color:var(--muted); margin-top:1px; }
+        .msg { padding:12px 16px; border-radius:14px; font-size:.7rem; font-weight:500; background:#18222d; border:1px solid #243140; margin-top:18px; }
+        .error-message { background:#381d20; border-color:#5c2a31; color:#fca5a5; }
+        .success-message { background:#1d3527; border-color:#285d40; color:#4ade80; }
+        ::-webkit-scrollbar { width:8px; } ::-webkit-scrollbar-track { background:#10151b; } ::-webkit-scrollbar-thumb { background:#27323f; border-radius:4px; } ::-webkit-scrollbar-thumb:hover { background:#314253; }
+        .video-info { margin-bottom:20px; }
+        .video-title { font-size:.9rem; font-weight:600; margin-bottom:4px; }
+        .video-meta { font-size:.7rem; color:var(--muted); }
+        .quality-info { font-size:12px; color:#666; margin-top:5px; }
+    </style>
+</head>
+<body>
+    <div class="app">
+        <div class="grid">
+            <div class="panel video">
+                <div class="video-shell">
+                    <div id="syncStatus">Loading...</div>
+                    <div id="loadingOverlay" class="loading-overlay">
+                        <div class="spinner"></div>
+                        <span>Loading video...</span>
+                    </div>
+                    <video id="videoPlayer" controls playsinline preload="metadata"></video>
+                </div>
+                <div class="control-bar">
+                    <button class="mini-btn" id="syncBtn" onclick="forceSync()">Sync</button>
+                    <button class="mini-btn" id="qualityBtn" onclick="toggleQualityMenu()">Quality</button>
+                    <button class="mini-btn" id="reloadBtn" onclick="reloadVideo()">Reload</button>
+                    <div class="spacer"></div>
+                    <span class="brand-tag">YouTube Sync</span>
+                </div>
+                <div id="qualitySelector" class="quality-wrap">
+                    <select id="qualitySelect" onchange="changeQuality()">
+                        <option value="-1">Loading qualities...</option>
+                    </select>
+                    <div class="quality-info">
+                        Combined = Single stream (reliable)<br>
+                        Dual-Stream = High quality video+audio (custom sync)
+                    </div>
+                </div>
+            </div>
+            <div class="panel meta session-box">
+                <div class="video-info">
+                    <div class="video-title" id="videoTitle">Loading...</div>
+                    <div class="video-meta" id="videoMeta">Fetching video information...</div>
+                </div>
+                <h1>Session</h1>
+                <label style="margin-top:-4px;">Share Link</label>
+                <div class="share-link">
+                    <span style="flex:1;">{{ request.url_root }}join/{{ session_id }}</span>
+                    <button class="copy-btn" onclick="copySessionUrl()">Copy</button>
+                </div>
+                <p style="margin-top:14px; font-size:.65rem; color:var(--muted);">Session ID: <strong style="color:#fff;">{{ session_id }}</strong></p>
+                <div>
+                    <div class="viewers-label">Viewers</div>
+                    <div id="usersList" class="users">
+                        <div class="user-item">
+                            <div class="user-avatar">H</div>
+                            <div class="user-info">
+                                <div class="user-name">Host</div>
+                                <div class="user-status">Session Owner</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {% if error %}<div class="msg error-message">❌ {{ error }}</div>{% endif %}
+                {% if success %}<div class="msg success-message">✅ {{ success }}</div>{% endif %}
+            </div>
+        </div>
+    </div>
+    <script>
+        const sessionId = {{ session_id|tojson|safe }};
+        const isHost = {{ is_host|tojson|safe }};
+        const youtubeUrl = {{ youtube_url|tojson|safe }};
+
+        let socket = null;
+        let video = null;
+        let isSyncing = false;
+        let lastSyncTime = 0;
+        let syncTimeout = null;
+        let connected = false;
+        let streamLoaded = false;
+        let retryCount = 0;
+        const maxRetries = 3;
+        // Enhanced sync variables for better responsiveness
+        let isLocalAction = false; // Track if current action is from local user
+        let lastLocalAction = 0; // Timestamp of last local action
+        let syncDebouncer = null; // Debouncer for sync events
+
+        // YouTube quality variables
+        let availableQualities = [];
+        let videoInfo = null;
+        let currentVideoUrl = null;
+        let customPlayer = null;
+        let currentlySelectedQuality = null;
+        let checkInterval = null;
+
+        document.addEventListener('DOMContentLoaded', function() {
+            if (sessionId && youtubeUrl) {
+                initializePlayer();
+                initializeSocket();
+                loadVideoInfo();
+            }
+        });
+
+        function initializePlayer() {
+            video = document.getElementById('videoPlayer');
+            const loadingOverlay = document.getElementById('loadingOverlay');
+
+            // Video event listeners
+            video.addEventListener('loadstart', function() {
+                console.log('Video loading started');
+                updateSyncStatus('Loading...', 'syncing');
+                showLoadingOverlay();
+            });
+
+            video.addEventListener('loadedmetadata', function() {
+                console.log('Video metadata loaded');
+                updateSyncStatus('Video Ready', 'synced');
+                hideLoadingOverlay();
+                streamLoaded = true;
+                retryCount = 0;
+            });
+
+            video.addEventListener('canplay', function() {
+                console.log('Video can start playing');
+                updateSyncStatus('Ready', 'synced');
+                hideLoadingOverlay();
+                    if (!streamLoaded) {
+                    streamLoaded = true;
+                    setTimeout(requestSyncOnLoad, 500); // Small delay to ensure everything is ready
+    }
+            });
+
+            video.addEventListener('waiting', function() {
+                console.log('Video buffering');
+                updateSyncStatus('Buffering...', 'syncing');
+            });
+
+            video.addEventListener('playing', function() {
+                console.log('Video playing');
+                updateSyncStatus('Playing', 'synced');
+                hideLoadingOverlay();
+            });
+
+            video.addEventListener('error', function(e) {
+                console.error('Video error:', e, video.error);
+                updateSyncStatus('Video Error', 'error');
+                hideLoadingOverlay();
+
+                // Auto-retry with exponential backoff
+                if (retryCount < maxRetries) {
+                    retryCount++;
+                    const delay = Math.pow(2, retryCount) * 1000; // 2s, 4s, 8s
+                    console.log(`Retrying video in ${delay/1000}s (attempt ${retryCount}/${maxRetries})`);
+                    setTimeout(() => {
+                        reloadVideo();
+                    }, delay);
+                }
+            });
+
+            // Enhanced event listeners with immediate sync - FIXED for new joiners
+            video.addEventListener('play', function() {
+                console.log('Play event triggered locally');
+
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+                if (connected && streamLoaded) {
+                    sendImmediateUpdate(true, video.currentTime);
+                }
+            });
+
+            video.addEventListener('pause', function() {
+                console.log('Pause event triggered locally');
+
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+                if (connected && streamLoaded) {
+                    sendImmediateUpdate(false, video.currentTime);
+                }
+            });
+
+            video.addEventListener('seeked', function() {
+                console.log('Seeked event triggered locally');
+
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+                if (connected && streamLoaded) {
+                    sendImmediateUpdate(!video.paused, video.currentTime);
+                }
+            });
+
+            // More frequent sync check with better precision
+            setInterval(function() {
+
+                if (!isSyncing && !video.paused && connected && !isLocalAction && streamLoaded) {
+                    const timeSinceLastSync = Date.now() - lastLocalAction;
+                    if (timeSinceLastSync > 1000) { // Only auto-sync if no recent local actions
+                        const diff = Math.abs(video.currentTime - lastSyncTime);
+                        if (diff > 1.0) { // Reduced threshold for better sync
+                            sendImmediateUpdate(true, video.currentTime);
+                        }
+                    }
+                }
+                // Reset local action flag after delay
+                if (isLocalAction && Date.now() - lastLocalAction > 200) {
+                    isLocalAction = false;
+                }
+            }, 1000); // Increased frequency
+        }
+
+        function loadVideoInfo() {
+            try {
+                console.log('Checking video readiness...');
+                updateSyncStatus('Loading Video Info...', 'syncing');
+                checkInterval = setInterval(checkVideoReady, 2000);
+                checkVideoReady();
+            } catch (error) {
+                console.error('Error loading video info: ' + error.message);
+                updateSyncStatus('Video Info Error', 'error');
+                hideLoadingOverlay();
+            }
+        }
+
+        function checkVideoReady() {
+            fetch(`/status?session_id=${sessionId}`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.ready && availableQualities.length === 0) {
+                        availableQualities = data.qualities;
+                        videoInfo = data;
+                        populateQualitySelector(data);
+                        clearInterval(checkInterval);
+                        console.log('Video information loaded successfully');
+
+                        // Auto-load best quality
+                        if (availableQualities.length > 0) {
+                            setTimeout(() => {
+                                autoLoadBestQuality();
+                            }, 500);
+                        }
+                    } else if (!data.ready) {
+                        console.log('Video information not ready yet...');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error checking status: ' + error.message);
+                    updateSyncStatus('Status Check Failed', 'error');
+                });
+        }
+
+        function populateQualitySelector(data) {
+            const qualitySelect = document.getElementById('qualitySelect');
+            qualitySelect.innerHTML = '<option value="">Select Quality</option>';
+
+            // Group qualities by type and remove duplicates based on resolution
+            const combinedQualities = [];
+            const dualQualities = [];
+            const processedCombined = new Set(); // Track combined resolutions
+            const processedDual = new Set(); // Track dual-stream resolutions
+
+            data.qualities.forEach(quality => {
+                // Extract resolution from label (e.g., "720p", "480p", etc.)
+                const resolutionMatch = quality.label.match(/(\d+p)/);
+                const resolution = resolutionMatch ? resolutionMatch[1] : quality.label;
+
+                if (quality.type === 'combined') {
+                    // Only add if we haven't seen this resolution for combined type
+                    if (!processedCombined.has(resolution)) {
+                        processedCombined.add(resolution);
+                        combinedQualities.push(quality);
+                    }
+                } else if (quality.type === 'dual') {
+                    // Only add if we haven't seen this resolution for dual type
+                    if (!processedDual.has(resolution)) {
+                        processedDual.add(resolution);
+                        dualQualities.push(quality);
+                    }
+                }
+            });
+
+            // Sort qualities by resolution (higher first)
+            const sortByResolution = (a, b) => {
+                const aRes = parseInt(a.label.match(/(\d+)p/)?.[1] || '0');
+                const bRes = parseInt(b.label.match(/(\d+)p/)?.[1] || '0');
+                return bRes - aRes; // Descending order
+            };
+
+            combinedQualities.sort(sortByResolution);
+            dualQualities.sort(sortByResolution);
+
+            // Add combined formats first (most reliable)
+            if (combinedQualities.length > 0) {
+                const combinedHeader = document.createElement('option');
+                combinedHeader.disabled = true;
+                combinedHeader.textContent = '--- Combined (Reliable) ---';
+                qualitySelect.appendChild(combinedHeader);
+
+                combinedQualities.forEach(quality => {
+                    const option = document.createElement('option');
+                    option.value = quality.id;
+                    option.dataset.type = quality.type;
+                    option.textContent = quality.label;
+                    qualitySelect.appendChild(option);
+                });
+            }
+
+            // Add dual-stream formats (best quality)
+            if (dualQualities.length > 0) {
+                const dualHeader = document.createElement('option');
+                dualHeader.disabled = true;
+                dualHeader.textContent = '--- Dual-Stream (Best Quality) ---';
+                qualitySelect.appendChild(dualHeader);
+
+                dualQualities.forEach(quality => {
+                    const option = document.createElement('option');
+                    option.value = quality.id;
+                    option.dataset.type = quality.type;
+                    option.textContent = quality.label;
+                    qualitySelect.appendChild(option);
+                });
+            }
+
+            const totalUniqueQualities = combinedQualities.length + dualQualities.length;
+
+            // Update video info
+            document.getElementById('videoTitle').textContent = data.title || 'Unknown Title';
+            document.getElementById('videoMeta').textContent =
+                `${data.duration ? formatDuration(data.duration) : 'Unknown duration'} • ${totalUniqueQualities} qualities available`;
+
+            console.log(`Quality selector loaded with ${totalUniqueQualities} unique options (${combinedQualities.length} combined, ${dualQualities.length} dual-stream)`);
+        }
+
+        function autoLoadBestQuality() {
+            // Try to load the first combined format for reliability
+            const combinedQuality = availableQualities.find(q => q.type === 'combined');
+            if (combinedQuality) {
+                console.log(`Auto-loading best combined quality: ${combinedQuality.label}`);
+                loadQuality(combinedQuality);
+                document.getElementById('qualitySelect').value = combinedQuality.id;
+            } else if (availableQualities.length > 0) {
+                // Fallback to first available quality
+                const firstQuality = availableQualities[0];
+                console.log(`Auto-loading fallback quality: ${firstQuality.label}`);
+                loadQuality(firstQuality);
+                document.getElementById('qualitySelect').value = firstQuality.id;
+            }
+        }
+
+        async function changeQuality() {
+            const qualitySelect = document.getElementById('qualitySelect');
+            const selectedId = qualitySelect.value;
+
+            if (!selectedId || selectedId === '-1') return;
+
+            const quality = availableQualities.find(q => q.id === selectedId);
+            if (!quality) {
+                console.error('Selected quality not found');
+                return;
+            }
+
+            console.log(`Quality change requested: ${quality.label}`);
+
+            // Store current playback state
+            const wasPlaying = !video.paused;
+            const currentTime = video.currentTime;
+
+            try {
+                showLoadingOverlay();
+                updateSyncStatus('Switching Quality...', 'syncing');
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+
+                // Clean up previous player
+                if (customPlayer) {
+                    customPlayer.destroy();
+                    customPlayer = null;
+                }
+
+                // Reset video element
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+
+                await loadQuality(quality, wasPlaying, currentTime);
+
+                currentlySelectedQuality = quality;
+                console.log(`Quality switched to: ${quality.label}`);
+
+            } catch (error) {
+                console.error('Error switching quality: ' + error.message);
+                updateSyncStatus('Quality Switch Failed', 'error');
+                hideLoadingOverlay();
+                // Reset to previous selection
+                qualitySelect.value = currentlySelectedQuality ? currentlySelectedQuality.id : '-1';
+            }
+        }
+
+        async function loadQuality(quality, wasPlaying = false, currentTime = 0) {
+            try {
+                showLoadingOverlay();
+                updateSyncStatus('Loading Quality...', 'syncing');
+                isLocalAction = true;
+                lastLocalAction = Date.now();
+
+                // Clean up previous player
+                if (customPlayer) {
+                    customPlayer.destroy();
+                    customPlayer = null;
+                }
+
+                // Reset video element
+                video.pause();
+                video.removeAttribute('src');
+                video.load();
+
+                if (quality.type === 'combined') {
+                    await loadCombinedStream(quality, wasPlaying, currentTime);
+                } else if (quality.type === 'dual') {
+                    await loadDualStream(quality, wasPlaying, currentTime);
+                }
+
+                currentlySelectedQuality = quality;
+                console.log(`Loading quality: ${quality.label} (Type: ${quality.type})`);
+
+            } catch (error) {
+                console.error('Error loading quality: ' + error.message);
+                updateSyncStatus('Quality Load Failed', 'error');
+                hideLoadingOverlay();
+                throw error;
+            }
+        }
+
+        async function loadCombinedStream(quality, wasPlaying = false, currentTime = 0) {
+            return new Promise((resolve, reject) => {
+                try {
+                    console.log(`Loading combined stream: ${quality.label}`);
+
+                    // Use the stream endpoint with correct session_id parameter
+                    video.src = `/stream/${quality.id}?session_id=${sessionId}`;
+
+                    const restoreState = () => {
+                        video.removeEventListener('canplay', restoreState);
+                        video.removeEventListener('error', onError);
+
+                        if (currentTime > 0) {
+                            video.currentTime = currentTime;
+                        }
+                        if (wasPlaying) {
+                            forceSync();
+                            video.play().catch(e => console.warn('Play failed: ' + e.message));
+                        }
+
+                        updateSyncStatus('Quality Changed', 'synced');
+                        hideLoadingOverlay();
+                        streamLoaded = true;
+                        console.log('Combined stream quality switched successfully');
+
+                        // Sync with other users
+                        if (connected) {
+                            setTimeout(() => {
+                                sendImmediateUpdate(wasPlaying, currentTime);
+                            }, 500);
+                        }
+
+                        resolve();
+                    };
+
+                    const onError = () => {
+                        video.removeEventListener('canplay', restoreState);
+                        video.removeEventListener('error', onError);
+                        reject(new Error('Failed to load combined stream'));
+                    };
+
+                    video.addEventListener('canplay', restoreState);
+                    video.addEventListener('error', onError);
+
+                    // Fallback timeout
+                    setTimeout(() => {
+                        if (video.readyState >= 2) {
+                            restoreState();
+                        }
+                    }, 5000);
+
+                } catch (error) {
+                    reject(error);
+                }
+            });
+        }
+
+        async function loadDualStream(quality, wasPlaying = false, currentTime = 0) {
+            try {
+                console.log(`Loading dual-stream: ${quality.label}`);
+                updateSyncStatus('Setting up Dual-Stream...', 'syncing');
+
+                customPlayer = new DualStreamPlayer(video, quality);
+                await customPlayer.initialize();
+
+                // Restore playback state
+                if (currentTime > 0) {
+                    video.currentTime = currentTime;
+                }
+                if (wasPlaying) {
+                    setTimeout(() => {
+                        forceSync();
+                        video.play().catch(e => console.warn('Play failed: ' + e.message));
+                    }, 100);
+                }
+
+                updateSyncStatus('Dual-Stream Quality Changed', 'synced');
+                hideLoadingOverlay();
+                streamLoaded = true;
+                console.log('Dual-stream quality switched successfully');
+
+                // Sync with other users
+                if (connected) {
+                    setTimeout(() => {
+                        sendImmediateUpdate(wasPlaying, currentTime);
+                    }, 500);
+                }
+
+            } catch (error) {
+                console.error('Dual-stream quality switch error: ' + error.message);
+                updateSyncStatus('Dual-Stream Failed', 'error');
+                hideLoadingOverlay();
+
+                // Fallback to combined stream
+                const combinedFallback = availableQualities.find(q => q.type === 'combined');
+                if (combinedFallback) {
+                    console.warn('Falling back to combined stream');
+                    setTimeout(() => {
+                        loadCombinedStream(combinedFallback, wasPlaying, currentTime);
+                    }, 1000);
+                }
+                throw error;
+            }
+        }
+
+        // Dual-stream player class based on testing_connections.py
+        class DualStreamPlayer {
+            constructor(videoElement, quality) {
+                this.video = videoElement;
+                this.quality = quality;
+                this.audioElement = null;
+                this.isDestroyed = false;
+            }
+
+            async initialize() {
+                try {
+                    console.log('Setting up dual-stream player...');
+
+                    // Create hidden audio element
+                    this.audioElement = document.createElement('audio');
+                    this.audioElement.preload = 'metadata';
+                    this.audioElement.style.display = 'none';
+                    document.body.appendChild(this.audioElement);
+
+                    // Load video-only stream - Use correct endpoint with session_id
+                    this.video.src = `/stream/${this.quality.id}?session_id=${sessionId}`;
+
+                    // Load audio-only stream - Use correct endpoint with session_id
+                    this.audioElement.src = `/audio/${this.quality.id}?session_id=${sessionId}`;
+
+                    // Setup synchronization
+                    this.setupSynchronization();
+
+                    // Wait for both streams to be ready
+                    await Promise.all([
+                        new Promise((resolve, reject) => {
+                            const onVideoReady = () => {
+                                this.video.removeEventListener('canplay', onVideoReady);
+                                this.video.removeEventListener('error', onVideoError);
+                                console.log('✅ Video stream ready');
+                                resolve();
+                            };
+                            const onVideoError = (e) => {
+                                this.video.removeEventListener('canplay', onVideoReady);
+                                this.video.removeEventListener('error', onVideoError);
+                                reject(new Error('Video stream failed: ' + (this.video.error?.message || 'Unknown error')));
+                            };
+                            this.video.addEventListener('canplay', onVideoReady);
+                            this.video.addEventListener('error', onVideoError);
+                            this.video.load();
+                        }),
+                        new Promise((resolve, reject) => {
+                            const onAudioReady = () => {
+                                this.audioElement.removeEventListener('canplay', onAudioReady);
+                                this.audioElement.removeEventListener('error', onAudioError);
+                                console.log('✅ Audio stream ready');
+                                resolve();
+                            };
+                            const onAudioError = (e) => {
+                                this.audioElement.removeEventListener('canplay', onAudioReady);
+                                this.audioElement.removeEventListener('error', onAudioError);
+                                reject(new Error('Audio stream failed: ' + (this.audioElement.error?.message || 'Unknown error')));
+                            };
+                            this.audioElement.addEventListener('canplay', onAudioReady);
+                            this.audioElement.addEventListener('error', onAudioError);
+                            this.audioElement.load();
+                        })
+                    ]);
+
+                    console.log('Dual-stream player initialized successfully');
+                } catch (error) {
+                    console.error('Dual-stream initialization error: ' + error.message);
+                    this.destroy();
+                    throw error;
+                }
+            }
+
+            setupSynchronization() {
+                if (this.isDestroyed) return;
+
+                const syncAudio = () => {
+                    if (this.isDestroyed || !this.audioElement) return;
+
+                    const timeDiff = Math.abs(this.video.currentTime - this.audioElement.currentTime);
+                    if (timeDiff > 0.1) {
+                        this.audioElement.currentTime = this.video.currentTime;
+                    }
+                };
+
+                // Sync play/pause states
+                this.video.addEventListener('play', () => {
+                    if (this.isDestroyed || !this.audioElement) return;
+                    this.audioElement.play().catch(e => console.warn('Audio play failed: ' + e.message));
+                });
+
+                this.video.addEventListener('pause', () => {
+                    if (this.isDestroyed || !this.audioElement) return;
+                    this.audioElement.pause();
+                });
+
+                // Sync seeking
+                this.video.addEventListener('seeked', () => {
+                    if (this.isDestroyed || !this.audioElement) return;
+                    this.audioElement.currentTime = this.video.currentTime;
+                });
+
+                // Periodic sync check
+                this.syncInterval = setInterval(syncAudio, 250);
+            }
+
+            destroy() {
+                this.isDestroyed = true;
+
+                if (this.syncInterval) {
+                    clearInterval(this.syncInterval);
+                    this.syncInterval = null;
+                }
+
+                if (this.audioElement) {
+                    this.audioElement.pause();
+                    this.audioElement.removeAttribute('src');
+                    this.audioElement.remove();
+                    this.audioElement = null;
+                }
+
+                console.log('Dual-stream player destroyed');
+            }
+        }
+
+        function sendImmediateUpdate(isPlaying, currentTime) {
+
+            if (socket && connected && !isSyncing && streamLoaded) {
+                console.log(`Sending immediate update: playing=${isPlaying}, time=${currentTime.toFixed(2)}`);
+                socket.emit('playback_update', {
+                    is_playing: isPlaying,
+                    current_time: currentTime,
+                    timestamp: Date.now()
+                });
+                lastSyncTime = currentTime;
+            } else if (isSyncing) {
+                console.log('Skipping playback update - currently syncing');
+            }
+        }
+
+        function initializeSocket() {
+            socket = io({
+                transports: ['websocket','polling'],
+                upgrade: true,
+                reconnection: true,
+                reconnectionAttempts: 10, // Increased attempts
+                reconnectionDelay: 500, // Faster reconnection
+                timeout: 5000 // Reduced timeout for faster detection
+            });
+
+            socket.on('connect', function() {
+                connected = true;
+                updateSyncStatus('Connected','synced');
+                socket.emit('join_session', { session_id: sessionId });
+                console.log('Socket connected successfully');
+            });
+
+            socket.on('disconnect', function() {
+                connected = false;
+                updateSyncStatus('Disconnected','error');
+                console.log('Socket disconnected');
+            });
+
+            socket.on('playback_update', function(data) {
+                console.log('Received playback_update:', data);
+
+                // Ignore updates from recent local actions to prevent conflicts
+                const timeSinceLocalAction = Date.now() - lastLocalAction;
+                if (isLocalAction && timeSinceLocalAction < 300) {
+                    console.log('Ignoring sync due to recent local action');
+                    return;
+                }
+
+                // Don't sync if stream is not ready
+                if (!streamLoaded) {
+                    console.log('Ignoring sync - stream not ready');
+                    return;
+                }
+
+                // Clear any existing sync timeout
+                if (syncTimeout) clearTimeout(syncTimeout);
+
+                isSyncing = true;
+                updateSyncStatus('Syncing...','syncing');
+
+                const currentTime = video.currentTime;
+                const targetTime = data.current_time;
+                const timeDiff = Math.abs(currentTime - targetTime);
+                const needsTimeSync = timeDiff > 0.2; // More sensitive time sync
+                const needsStateSync = video.paused !== !data.is_playing;
+
+                console.log(`Sync check - Time diff: ${timeDiff.toFixed(2)}s, State sync needed: ${needsStateSync}`);
+
+                // Apply time sync first if needed
+                if (needsTimeSync && !isNaN(targetTime) && isFinite(targetTime)) {
+                    console.log(`Syncing time: ${currentTime.toFixed(2)} -> ${targetTime.toFixed(2)}`);
+                    video.currentTime = targetTime;
+                }
+
+                // Apply state sync
+                if (needsStateSync) {
+                    console.log(`Syncing state: paused=${video.paused} -> playing=${data.is_playing}`);
+                    if (data.is_playing && video.paused) {
+                        video.play().catch(e => console.error('Play failed:', e));
+                    } else if (!data.is_playing && !video.paused) {
+                        video.pause();
+                    }
+                }
+
+                lastSyncTime = targetTime;
+
+                // Faster sync completion
+                syncTimeout = setTimeout(() => {
+                    isSyncing = false;
+                    updateSyncStatus('Synced','synced');
+                    console.log('Sync completed');
+                }, 200); // Reduced from 500ms to 200ms
+            });
+
+            socket.on('user_joined', d => addUserToList(d.user_id,d.username,'Joined'));
+            socket.on('user_left', d => removeUserFromList(d.user_id));
+            socket.on('session_sync', d => {
+                console.log('Received session_sync:', d);
+                // Always process session_sync events - they are sent directly to specific users
+                syncToSession(d);
+            });
+        }
+
+function syncToSession(d){
+    if (syncTimeout) clearTimeout(syncTimeout);
+
+
+    // Don't sync if we just made a local action
+    const timeSinceLocalAction = Date.now() - lastLocalAction;
+    if (isLocalAction && timeSinceLocalAction < 300) {
+        console.log('Skipping session sync due to recent local action');
+        return;
+    }
+
+    // Don't sync if stream is not ready
+    if (!streamLoaded) {
+        console.log('Skipping session sync - stream not ready');
+        return;
+    }
+
+    isSyncing = true;
+    updateSyncStatus('Syncing...','syncing');
+
+    console.log('Syncing to session state:', d);
+
+    if (d.current_time !== undefined && Math.abs(video.currentTime - d.current_time) > 0.2) {
+        console.log(`Session sync time: ${video.currentTime.toFixed(2)} -> ${d.current_time.toFixed(2)}`);
+        video.currentTime = d.current_time;
+    }
+
+    if (d.is_playing !== undefined){
+        if(d.is_playing && video.paused) {
+            console.log('Session sync: playing video');
+            video.play().catch(e => console.error('Play failed:', e));
+        } else if(!d.is_playing && !video.paused) {
+            console.log('Session sync: pausing video');
+            video.pause();
+        }
+    }
+
+    lastSyncTime = d.current_time || video.currentTime;
+
+    syncTimeout = setTimeout(() => {
+        isSyncing = false;
+        updateSyncStatus('Synced','synced');
+        console.log('Session sync completed');
+    }, 200);
+}
+
+        function forceSync(){
+            if(socket && connected) {
+                console.log('Requesting force sync');
+                socket.emit('request_sync',{});
+            }
+        }
+        function requestSyncOnLoad() {
+            if (socket && connected && streamLoaded) {
+                console.log('Requesting sync for new joiner after stream load');
+                socket.emit('request_sync', { is_new_joiner: true });
+            }
+}
+
+        function updateSyncStatus(msg,type){
+            const el=document.getElementById('syncStatus');
+            if(!el) return;
+            el.textContent=msg;
+            el.className='sync-status '+type;
+        }
+
+        function addUserToList(id,name,status){
+            const list=document.getElementById('usersList');
+            if(!list) return;
+            const item=document.createElement('div');
+            item.className='user-item';
+            item.id='user-'+id;
+            const avatar=name.charAt(0).toUpperCase();
+            item.innerHTML=`<div class="user-avatar">${avatar}</div><div class="user-info"><div class="user-name">${name}</div><div class="user-status">${status}</div></div>`;
+            list.appendChild(item);
+        }
+
+        function removeUserFromList(id){
+            const el=document.getElementById('user-'+id);
+            if(el) el.remove();
+        }
+
+        function copySessionUrl(){
+            const url=window.location.origin+'/join/'+sessionId;
+            navigator.clipboard.writeText(url).then(()=>{
+                const btn = event.target;
+                const originalText = btn.textContent;
+                btn.textContent = 'Copied!';
+                setTimeout(() => {
+                    btn.textContent = originalText;
+                }, 2000);
+            }).catch(err => {
+                console.error('Failed to copy URL:', err);
+            });
+        }
+
+        function showLoadingOverlay() {
+            const overlay = document.getElementById('loadingOverlay');
+            if (overlay) {
+                overlay.classList.remove('hidden');
+            }
+        }
+
+        function hideLoadingOverlay() {
+            const overlay = document.getElementById('loadingOverlay');
+            if (overlay) {
+                overlay.classList.add('hidden');
+            }
+        }
+
+        function formatDuration(seconds) {
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const secs = Math.floor(seconds % 60);
+
+            if (hours > 0) {
+                return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            } else {
+                return `${minutes}:${secs.toString().padStart(2, '0')}`;
+            }
+        }
+
+        function toggleQualityMenu() {
+            const qualitySelector = document.getElementById('qualitySelector');
+            if (qualitySelector) {
+                qualitySelector.classList.toggle('active');
+            }
+        }
+
+        function reloadVideo() {
+            if (!currentlySelectedQuality) {
+                console.warn('No quality selected to reload');
+                return;
+            }
+
+            const wasPlaying = !video.paused;
+            const currentTime = video.currentTime;
+
+            loadQuality(currentlySelectedQuality, wasPlaying, currentTime)
+                .then(() => {
+                    console.log('Video reloaded successfully');
+                })
+                .catch(error => {
+                    console.error('Video reload failed: ' + error.message);
+                });
+        }
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', () => {
+            if (customPlayer) {
+                customPlayer.destroy();
+            }
+            if (socket) {
+                socket.close();
+            }
+        });
+    </script>
+</body>
+</html>
